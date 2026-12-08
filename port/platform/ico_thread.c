@@ -160,6 +160,9 @@ int ico_thread_cpu_count(void)
 #define ICO_WANT_LIBC_SCHED 1 /* sched.h says why */
 
 #include <pthread.h>
+#ifdef ICO_3DS
+#include "../3ds/ico_3ds_config.h"
+#endif
 
 #undef ICO_WANT_LIBC_SCHED
 
@@ -200,10 +203,28 @@ IcoThread *ico_thread_create(void (*fn)(void *arg), void *arg)
     }
     t->fn = fn;
     t->arg = arg;
+#ifdef ICO_3DS
+    {
+        /* the Nintendo 3DS's default thread stack is 32 KB, too small for
+           the host code (port/3ds/ico_3ds_config.h) */
+        pthread_attr_t attr;
+        int rc;
+
+        pthread_attr_init(&attr);
+        pthread_attr_setstacksize(&attr, ICO_3DS_THREAD_STACK_BYTES);
+        rc = pthread_create(&t->t, &attr, thread_main, t);
+        pthread_attr_destroy(&attr);
+        if (rc != 0) {
+            free(t);
+            return NULL;
+        }
+    }
+#else
     if (pthread_create(&t->t, NULL, thread_main, t) != 0) {
         free(t);
         return NULL;
     }
+#endif
     return t;
 }
 

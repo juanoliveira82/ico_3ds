@@ -23,18 +23,22 @@
 static FILE *s_file; /* the SD card file, fully buffered */
 static FILE *s_tee;  /* the stream stdout and stderr now are */
 
-/* funopen's write callback: the console first, then the file. */
-static int tee_write(void *cookie, const char *buf, int n)
+/* funopen's write callback: the console first, then the file. The size's
+   type is the C library's own (_READ_WRITE_BUFSIZE_TYPE: int in plain
+   newlib, an unsigned type in devkitARM's), so it is taken from there. */
+static int tee_write(void *cookie, const char *buf, _READ_WRITE_BUFSIZE_TYPE n)
 {
+    const size_t bytes = (size_t)n;
+
     (void)cookie;
-    if (n <= 0) {
+    if ((long long)n <= 0) {
         return 0;
     }
-    (void)write(STDOUT_FILENO, buf, (size_t)n);
+    (void)write(STDOUT_FILENO, buf, bytes);
     if (s_file != NULL) {
-        fwrite(buf, 1, (size_t)n, s_file);
+        fwrite(buf, 1, bytes, s_file);
     }
-    return n;
+    return (int)bytes;
 }
 
 int ico_3ds_log_open(const char *path)

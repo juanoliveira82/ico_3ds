@@ -132,6 +132,9 @@
 #include "state_rules.h" /* port/game: ico_state_parse_at, ico_state_can_save_here */
 #include "tables.h"
 #include "trace_host.h"
+#ifdef ICO_3DS
+#include "../3ds/disc_check_3ds.h" /* the disc image's check, once */
+#endif
 #include "options.h"       /* the recording's effective stick_fix */
 #include "difficulty.h"    /* an older recording's difficulty rows; Permadeath's state lock */
 #include "mc_host.h"       /* ico_mc_host_second_card_changed */
@@ -1044,6 +1047,17 @@ static const IcoDiscInfo *verify_iso(const char *iso)
         fprintf(stderr, "ico_pc: disc image verified (%s)\n", disc->id);
         return disc;
     }
+#ifdef ICO_3DS
+    /* the Nintendo 3DS takes minutes to hash the image: once it passed, its
+       size and date stand for it (port/3ds/disc_check_3ds.c) */
+    if (ico_3ds_disc_verified_before(iso, disc->iso_sha1)) {
+        fprintf(stderr,
+                "ico_pc: disc image verified on an earlier start (%s), same size and date; "
+                "not hashed again\n",
+                disc->id);
+        return disc;
+    }
+#endif
     /* the ISO's bytes, also for a .chd or .bin (extract.h) */
     fprintf(stderr, "ico_pc: checking the disc image's SHA-1...\n");
     if (ico_extract_image_sha1(iso, hex, &bytes, why, sizeof(why)) != 0) {
@@ -1060,6 +1074,9 @@ static const IcoDiscInfo *verify_iso(const char *iso)
         return NULL;
     }
     fprintf(stderr, "ico_pc: disc image verified (%s)\n", disc->id);
+#ifdef ICO_3DS
+    ico_3ds_disc_remember_verified(iso, hex);
+#endif
     return disc;
 }
 

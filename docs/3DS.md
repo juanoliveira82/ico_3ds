@@ -23,13 +23,65 @@ without changes, so upstream fixes can be merged in.
 | # | Milestone | State |
 |---|-----------|-------|
 | 1 | **Headless build**: the game boots and runs its threads on the 3DS, nothing is drawn. The top screen shows the speed and the memory figures; the bottom screen shows the log. | Code written, not yet run on hardware |
-| 2 | Disc image read from the SD card, game data extracted, the title screen reached (in the log) | Not started |
+| 2 | The European disc's data prepared on the PC (the setup tool, below) and read from the SD card, the title screen reached (in the log) | Not started |
 | 3 | First picture: the opaque world (list 0) and the UI (list 11) drawn with citro3d | Not started |
 | 4 | Transparency, shadows, particles, sound, the FMVs | Not started |
 | 5 | Speed and memory work for the Old 3DS: a smaller arena, simplified effects | Not started |
 
 Milestone 1 is mostly about measurement. The figures it shows decide how
 milestone 5 has to cut memory.
+
+## Planned: a setup tool on the PC, and the European disc first
+
+Two plans for milestone 2 onwards. Both follow what
+[ICO Vita](https://github.com/Rinnegatamante/ICO-Vita) does: a native PS Vita
+port by Rinnegatamante (v1.0, December 2026), also built on the
+[ICO decompilation](https://github.com/nathanialf/ico). Its source code is not
+published (the repository holds only a README and screenshots, with no
+licence), so nothing from it can be used here. What it shows is the approach.
+
+### A setup tool on the PC
+
+ICO Vita has the player run a script on a PC once. The script prepares the
+data from the disc image before it goes on the memory card; for example, it
+converts the game's videos to MP4, which the Vita decodes in hardware. The
+3DS needs this more than the Vita, since it is far slower, so the plan is a
+setup tool (Python, run on the PC) that prepares everything the 3DS would
+otherwise do slowly or could not do at all:
+
+- **Extract the game data on the PC.** The first start then does not have to
+  copy about 1 GB out of the image on the 3DS itself, which would be slow,
+  and the disc image does not have to be on the SD card at all.
+- **Convert the textures to the PICA200's formats** (ETC1, RGB565, RGBA4).
+  The PICA200 has no palette textures, which the PS2 uses throughout, and
+  converting them on the 3DS would cost load time and memory.
+- **Convert the videos to something the Old 3DS can decode in software:** a
+  low resolution and frame rate that fit the 3DS's screens. The Old 3DS has
+  no video decoder the port can use (only the New 3DS has one).
+- **Shrink what the 3DS does not need** (for example, data for other
+  languages), so the SD card holds less.
+
+The tool would write a folder to copy to `sdmc:/3ds/ico/`, and the port would
+check that folder's version at start-up.
+
+### The European disc first
+
+ICO Vita supports only the European disc (SCES-50760). The 3DS port will do
+the same at first: one disc to make work and test while the renderer and the
+memory cuts are being written. The other six discs that ico-pc plays can come
+later, since the game code already handles them.
+
+### What ICO Vita does and does not prove
+
+- **It proves** that the decompilation runs well on a 32-bit Arm CPU: the
+  Vita's Cortex-A9 is 32-bit Arm, as the 3DS's ARM11 is. This is the same
+  path as this port's 32-bit changes (`fpenv.c`, `softdouble.c`, the layout
+  check in `boyact.c`).
+- **It does not prove** that the Old 3DS can run the game. The Vita has four
+  Cortex-A9 cores with NEON, 512 MB of RAM plus 128 MB of video memory and a
+  GPU with programmable shaders. The Old 3DS has two much slower ARM11
+  cores, 64 MB for the application and a GPU with fixed-function fragment
+  stages. Where the Vita has room to spare, the Old 3DS will need cuts.
 
 ## Memory: the main problem
 
@@ -83,14 +135,19 @@ packages, CMake 3.25 or newer, Ninja and Python 3.
    ```
 
 2. Fetch the two libraries the build compiles from source: libchdr (the
-   `.chd` disc image reader) and libmpeg2 (the FMV decoder). The fetch script
-   can skip everything the 3DS build does not use:
+   `.chd` disc image reader) and libmpeg2 (the FMV decoder). `--game-only`
+   skips the PC port's own dependencies, and the variables skip the fonts and
+   the shader tool the 3DS build does not use:
 
    ```sh
-   SKIP_SDL3_LINUX=1 SKIP_SDL3_MINGW=1 SKIP_APPIMAGE=1 SKIP_VALIDATION_LAYER=1 \
-   SKIP_DXC=1 SKIP_SPIRV_CROSS=1 SKIP_FFX=1 SKIP_NOTO_JP=1 SKIP_NOTO_KR=1 \
-   SKIP_NOTO_TC=1 SKIP_ARIMO=1 tools/fetch_deps.sh
+   SKIP_NOTO_JP=1 SKIP_NOTO_KR=1 SKIP_NOTO_TC=1 SKIP_ARIMO=1 SKIP_SPIRV_CROSS=1 \
+   tools/fetch_deps.sh --game-only
    ```
+
+   On Windows, run this and the build in devkitPro's MSYS2 terminal, with
+   MSYS2's own tools (`pacman -S --needed cmake ninja python git curl tar
+   unzip`) after a full update (`pacman -Syu`): a partly updated MSYS2 can
+   leave `curl` unable to start, which stops the script without a message.
 
 3. Configure and build with the `3ds` preset:
 
@@ -137,6 +194,7 @@ little) the Old 3DS has.
 | libctru's default heaps | `heap_3ds.c` | the reservations need part of the memory budget |
 | the log file and the console | `log_3ds.c` | one stream to the bottom screen and the SD card |
 | the window | `status_3ds.c` | the status panel, the HOME button and quitting |
+| the C library's `pread`, `pwrite`, `pthread_sigmask` | `posix_3ds.c` | devkitARM's newlib declares them but does not provide them |
 
 The shared files changed for the 3DS, each behind `ICO_3DS` or a 32-bit
 check:
@@ -155,12 +213,71 @@ check:
 - `ico2/fumi/src/boyact.c`: a layout check that assumed a 64-bit host now
   accepts the EE's own 32-bit layout.
 
+## What devkitARM and the 3DS do differently
+
+Things the PC builds never run into, found while bringing the port up. Each
+one is handled where the table above or the file named says.
+
+- **Small enums.** devkitARM's GCC targets the bare-metal Arm EABI, where an
+  `enum` is only as wide as its values need (often 1 byte). The game's
+  records hold enums at the PS2's offsets, 4 bytes each, and the generated
+  tables check them at compile time (`port/data/gen/*/table_desc.c`). The
+  build uses `-fno-short-enums` (`cmake/Ico3ds.cmake`). libctru and newlib
+  keep small enums; no libctru record the port uses holds an enum, so the
+  linker's warning about the difference is turned off.
+- **`uint32_t` is `unsigned long`.** In devkitARM's newlib, `uint32_t` and
+  `int32_t` are `long` types, not `int` as on the PC. Printing them with
+  `%u` or `%d` raises format warnings (about 60, harmless on 32-bit Arm,
+  where both types are 32 bits). They stay warnings on this build.
+- **A newer GCC.** devkitARM ships a newer GCC (16 at the time of writing)
+  than the pinned PC compilers, with warnings they do not raise, so the 3DS
+  build does not make port warnings errors (`cmake/IcoFlags.cmake`; the
+  three errors the game code also has stay errors). GCC 14 and newer also
+  reject incompatible pointer types outright, which is how `log_3ds.c`'s
+  `funopen` callback was caught.
+- **The C library is not quite newlib.** devkitPro's newlib defines
+  `__DEVKITPRO__` and `__DEVKITARM__` and changes some types with them
+  (`funopen`'s sizes are `size_t`). It is built without `libc/unix`, so
+  `pread` and `pwrite` are missing, and the 3DS has no signals
+  (`posix_3ds.c`). `fcntl` comes from libctru's socket code.
+- **32 KB stacks.** libctru gives the main thread 32 KB, carved from the
+  start of the newlib heap, and every `pthread_create` thread 32 KB too. The
+  host code needs far more: `host_main` alone keeps about 45 KB on its stack,
+  and the backup restore and disc paths below it about 60 KB each. The
+  first run on an Old 3DS overflowed the main stack before printing a
+  line (a data abort just below `0x08000000`). The main thread now gets
+  1 MB and the port's threads 256 KB (`port/3ds/ico_3ds_config.h`).
+- **Exit from another thread.** On a PC, exit ends every thread at once. On
+  the 3DS, the screen that waits for START after a run runs on the thread
+  that called exit, and the others go on. When the main thread waits there,
+  the diagnostics watchdog is paused (it ended the first such run from its
+  own thread, shutting the system services down under the waiting screen);
+  when another thread exits, the program ends at once (`main_3ds.c`).
+- **Slow disc check.** The image's SHA-1 check reads the whole image: about
+  four minutes for the European disc's 907 MB on an Old 3DS. Once it passes,
+  `disc_check_3ds.c` records the image's SHA-1, size and date in
+  `disc-verified.txt`, and later starts skip the hash while those match.
+  (The time the log prints for it reads 0.0 s: `clock()` does not count on
+  the 3DS.)
+- **The heap's split.** libctru's default gives all of the memory left to
+  the newlib heap and the linear heap. `heap_3ds.c` replaces it so the
+  arena and the fiber stacks can commit pages on their own
+  (`vm_reserve_3ds.c`).
+
 ## How the code was checked so far
 
-- Every source of the headless program (507 files) was compiled for 32-bit
-  Arm (`armv6k`, hard float) against newlib's and libctru's headers. All of
-  them compile, apart from `vm_reserve.c`, which the 3DS build replaces.
+- Every source of the 3DS program (518 files) is compiled for 32-bit Arm
+  (`armv6k`, hard float) with clang against devkitPro's newlib branch and
+  libctru headers, with devkitARM's settings (`__DEVKITPRO__`,
+  `__DEVKITARM__`, `long` 32-bit integer types, 4-byte enums), and every
+  function it calls is checked against what newlib, libsysbase and libctru
+  provide.
+- The real devkitARM build (GCC 16.1.0, on Windows in MSYS2) builds
+  `ico.3dsx`: about 4.7 MB of code and 14.7 MB of zeroed data, 19.5 MB
+  in all.
 - The headless PC build still builds and its tests pass.
-- Nothing has run on a 3DS yet. Expect link errors and run-time problems in
-  the first real build. Please send the log (`ico-3ds.log`) and the
-  build output.
+- On an Old 3DS, the first run stopped on the main thread's stack (above).
+  The second reached the disc (found, identified as SCES-50760, its SHA-1
+  verified, the tables loaded) and stopped where expected: `arena: cannot
+  map 42991616 bytes`, with 28.5 MB left to commit (see "Memory"). Please send the log (`ico-3ds.log`), and a
+  photo of the screens or Luma3DS's crash dump when it stops.

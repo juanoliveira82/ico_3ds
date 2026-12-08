@@ -80,6 +80,9 @@
 #elif !defined(ICO_3DS) /* the Nintendo 3DS has no signals (install_handlers) */
 #include <ucontext.h>
 #endif
+#ifdef ICO_3DS
+#include "../3ds/ico_3ds_config.h"
+#endif
 #include <unistd.h>
 #ifdef __ANDROID__
 
@@ -6468,7 +6471,20 @@ static int reporter_create(void)
 #else
     {
         pthread_t t;
-        if (pthread_create(&t, NULL, watchdog_main, NULL) != 0) {
+        pthread_attr_t *attr_p = NULL;
+#ifdef ICO_3DS
+        /* the Nintendo 3DS's default thread stack is 32 KB: the watchdog
+           gets what it has on Windows (port/3ds/ico_3ds_config.h) */
+        pthread_attr_t attr;
+        pthread_attr_init(&attr);
+        pthread_attr_setstacksize(&attr, ICO_3DS_THREAD_STACK_BYTES);
+        attr_p = &attr;
+#endif
+        const int rc = pthread_create(&t, attr_p, watchdog_main, NULL);
+        if (attr_p != NULL) {
+            pthread_attr_destroy(attr_p);
+        }
+        if (rc != 0) {
             ico_diag_log("ico_pc: diagnostics: cannot start the watchdog thread");
             return 0;
         }

@@ -95,6 +95,13 @@ endif()
 
 set(ICO_PORT_WARNINGS -Wall -Wextra -Wno-unused-parameter -Werror
     -Werror=return-type -Werror=implicit-function-declaration -Werror=strict-prototypes)
+# The Nintendo 3DS build (cmake/Ico3ds.cmake) uses devkitARM's GCC, newer than
+# the pinned host compilers, and targets 32-bit Arm: warnings no other build
+# sees would stop it one at a time. There they stay warnings (the three
+# -Werror= above still apply), so one build lists them all.
+if(ICO_3DS)
+    list(REMOVE_ITEM ICO_PORT_WARNINGS -Werror)
+endif()
 
 # Sanitizers (the asan preset): ICO_SANITIZE=address,undefined.
 set(ICO_SANITIZE "" CACHE STRING "Comma-separated -fsanitize= list, empty for none")

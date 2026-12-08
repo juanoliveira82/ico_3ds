@@ -22,6 +22,11 @@
    the port print goes there and to the bottom screen. */
 #define ICO_3DS_LOG_NAME "ico-3ds.log"
 
+/* The record of the disc image that passed its SHA-1 check, inside
+   ICO_3DS_DATA_DIR (disc_check_3ds.c): while the image keeps its size and
+   date, later starts skip the four-minute hash. Delete it to check again. */
+#define ICO_3DS_DISC_RECORD_NAME "disc-verified.txt"
+
 /* The linear heap: physically contiguous memory the GPU and the DSP read.
    The headless milestone draws nothing, so it only needs room for the
    console and the system's own buffers; the renderer will raise it. */
@@ -33,6 +38,19 @@
    process may still commit after this heap and the linear heap is left to
    the reservations of vm_reserve_3ds.c (the arena and the fiber stacks). */
 #define ICO_3DS_NEWLIB_HEAP_BYTES (12u * 1024u * 1024u)
+
+/* The main thread's stack. libctru gives it 32 KB by default (carved from
+   the start of the newlib heap, __stacksize__), but the host code keeps large
+   buffers on the stack: host_main's frame alone is about 45 KB, and the
+   restore and disc paths below it add 60 KB more each. main_3ds.c sets
+   __stacksize__ to this. */
+#define ICO_3DS_MAIN_STACK_BYTES (1024u * 1024u)
+
+/* The stack of every thread the port starts with pthread_create (the worker
+   threads of ico_thread.c, the diagnostics watchdog). libctru's default is
+   32 KB; the PC builds have the system's (8 MB on Linux, 256 KB for the
+   watchdog on Windows). */
+#define ICO_3DS_THREAD_STACK_BYTES (256u * 1024u)
 
 /* How often the status panel on the top screen is redrawn, in vsyncs. */
 #define ICO_3DS_STATUS_PERIOD_VSYNCS 30

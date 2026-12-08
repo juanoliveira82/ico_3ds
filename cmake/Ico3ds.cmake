@@ -45,13 +45,27 @@ add_compile_definitions(
     ICO_FIBER_HOST_STACK_SIZE=1048576
     ICO_FIBER_SLOT_ALIGN=4096)
 
+# Enums are 4 bytes, as on the PS2 (and every other build). devkitARM's GCC
+# targets the bare-metal Arm EABI, where an enum is as small as its values
+# allow by default; the game's records hold enums at fixed offsets
+# (the generated tables check them: port/data/gen/*/table_desc.c), so that
+# would break them. libctru and newlib are built with small enums: the linker
+# warns about the difference for every object, so the warning is turned off.
+# Nothing crosses that boundary by layout: the libctru records the port uses
+# (PrintConsole) hold no enums, and enum arguments travel in 32-bit registers
+# either way.
+add_compile_options(-fno-short-enums)
+add_link_options(-Wl,--no-enum-size-warning)
+
 # The 3DS sources of the program (the shared ones come from CMakeLists.txt;
 # port/3ds/vm_reserve_3ds.c replaces port/platform/vm_reserve.c in
 # ico_platform, port/platform/CMakeLists.txt).
 set(ICO_3DS_PROGRAM_SOURCES
+    port/3ds/disc_check_3ds.c
     port/3ds/main_3ds.c
     port/3ds/heap_3ds.c
     port/3ds/log_3ds.c
+    port/3ds/posix_3ds.c
     port/3ds/status_3ds.c)
 
 # ico_3ds_package(target): the target's ELF packaged as ico.3dsx, with the

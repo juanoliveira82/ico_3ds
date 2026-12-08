@@ -1020,9 +1020,20 @@ IcoBackupResult ico_backup_apply_pending(const char *user_dir, long long now, Ic
             r = ICO_BACKUP_WRITE;
             break;
         }
-        /* a name already taken (two restores in one second) gets a number */
+        /* a name already taken (two restores in one second) gets a number;
+           the number makes the name longer, so it is checked again */
+        int numbered_too_long = 0;
         for (int u = 2; exists(old[k]) && u < 100; u++) {
-            snprintf(old[k], sizeof(old[k]), "%s.old-%lld-%d", target[k], now, u);
+            if (snprintf(old[k], sizeof(old[k]), "%s.old-%lld-%d", target[k], now, u) >=
+                (int)sizeof(old[k])) {
+                numbered_too_long = 1;
+                break;
+            }
+        }
+        if (numbered_too_long) {
+            say(out, "the path of %s is too long%s", it.name[k], NULL);
+            r = ICO_BACKUP_WRITE;
+            break;
         }
         had[k] = exists(target[k]);
         if (had[k] && move_path(target[k], old[k]) != 0) {
