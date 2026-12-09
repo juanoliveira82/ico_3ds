@@ -36,7 +36,12 @@
 #define DEPTH_MAX 8
 #define DIR_REC_MIN 34
 #define DIR_BYTES_MAX (1u << 20)
-#define HASH_CHUNK (1u << 20)
+/* the read size of the hashes; two of them are static buffers, so the
+   Nintendo 3DS build, short of memory, sets a smaller one (cmake/Ico3ds.cmake) */
+#ifndef ICO_EXTRACT_HASH_CHUNK
+#define ICO_EXTRACT_HASH_CHUNK (1u << 20)
+#endif
+#define HASH_CHUNK ICO_EXTRACT_HASH_CHUNK
 #define DF_MEMBERS_MAX 4096u /* a sanity bound; the PAL disc has 193, the Japanese 183 */
 
 /* --- helpers ----------------------------------------------------------------- */

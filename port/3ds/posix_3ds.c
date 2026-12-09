@@ -10,13 +10,24 @@
  *   pthread_sigmask   port/platform/diag_host.c: there are no signals to
  *                     block, so it succeeds without doing anything
  *
+ * and one the C library does provide, replaced on purpose:
+ *
+ *   abort             the game aborts on a failed check; newlib's abort ends
+ *                     the program at once, skipping the exit handlers, so
+ *                     the log's last lines were lost and the screens went
+ *                     blank. This one keeps the screens and the log
+ *                     (main_3ds.c ico_3ds_stop_after_abort) first.
+ *
  * The C library's archive members are only linked when a symbol is still
  * missing, so these definitions take their place without a clash.
  */
 #include <errno.h>
 #include <signal.h>
 #include <sys/types.h>
+#include <stdlib.h>
 #include <unistd.h>
+
+#include "main_3ds.h"
 
 /* Seeks to `offset`, runs the transfer, then puts the file position back.
    Not atomic as the real pread and pwrite are: the callers use each file
@@ -67,4 +78,16 @@ int pthread_sigmask(int how, const sigset_t *set, sigset_t *old_set)
         sigemptyset(old_set);
     }
     return 0;
+}
+
+void abort(void)
+{
+    static volatile int aborting;
+
+    /* an abort from inside the stop (a second failure) ends at once */
+    if (!aborting) {
+        aborting = 1;
+        ico_3ds_stop_after_abort();
+    }
+    _exit(EXIT_FAILURE);
 }

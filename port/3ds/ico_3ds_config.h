@@ -36,8 +36,11 @@
    reader, the archive index, audio and video decoders). The game's own
    heap lives in the EE arena, which is not part of this. Whatever the
    process may still commit after this heap and the linear heap is left to
-   the reservations of vm_reserve_3ds.c (the arena and the fiber stacks). */
-#define ICO_3DS_NEWLIB_HEAP_BYTES (12u * 1024u * 1024u)
+   the reservations of vm_reserve_3ds.c (the arena and the fiber stacks).
+   libctru carves the main thread's stack (ICO_3DS_MAIN_STACK_BYTES) from
+   its start. The first Old 3DS run used under 200 KB of it by the time
+   the arena was made. */
+#define ICO_3DS_NEWLIB_HEAP_BYTES (8u * 1024u * 1024u)
 
 /* The main thread's stack. libctru gives it 32 KB by default (carved from
    the start of the newlib heap, __stacksize__), but the host code keeps large

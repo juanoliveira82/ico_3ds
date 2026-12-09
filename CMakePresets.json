@@ -246,6 +246,11 @@
             "targets": ["ico_3dsx"]
         },
         {
+            "name": "3ds-cia",
+            "configurePreset": "3ds",
+            "targets": ["ico_cia"]
+        },
+        {
             "name": "ios-moltenvk",
             "configurePreset": "ios-moltenvk",
             "targets": ["ico_rhi"]

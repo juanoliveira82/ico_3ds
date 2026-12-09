@@ -86,35 +86,91 @@ later, since the game code already handles them.
 ## Memory: the main problem
 
 The PC port keeps the PS2's 32 MB of main RAM as one block (the "arena",
-`port/platform/arena.h`) plus 8 MB of headroom, 40 MB in all. Of that
-headroom, 7 MB is there because the game's records grow on a 64-bit host.
-On the 3DS pointers are 32-bit, as on the PS2, so most of it can probably
-be removed. That still has to be measured.
+`port/platform/arena.h`) plus 8 MB of headroom. 7 MB of that headroom is
+room for the game's heap partitions to grow on the host
+(`ico2/fumi/ios/ios.c` `ICO_HOST_*_EXTRA`). Pointers and the allocator's
+block headers are the PS2's size on the 3DS, so cutting that room to the
+packet banks' 1 MB looked safe, but the first run that reached the game
+stopped at stage 1 on `MALLOC: NO EMEMORY FOR PARTITION "common" SIZE
+40704 BYTES`: the host's records grow for other reasons too. The 3DS build
+keeps the PC's room until each partition's high-water mark is measured.
 
-For scale, the headless PC build (x86-64) has about 7.3 MB of code, 0.7 MB of
-initialised data and 16 MB of zeroed data (`.bss`). The ARM build will differ
-somewhat. Code plus static data plus the arena already comes close to the
-64 MB an Old 3DS application gets, which is why the first milestone measures
-first.
+Measured on the real build and an Old 3DS (December 2026):
+
+| What | Size |
+|------|------|
+| Code (`text`) | 4.7 MB |
+| Initialised data | 0.1 MB |
+| Zeroed data (`.bss`) | 14.7 MB |
+| Program image | 19.5 MB |
+| Left to commit at start, `.3dsx` (64 MB mode) | 44.5 MB |
+| Arena asked for by the first runs | 41 MB (32 + 8 + 1 for alignment) |
+
+The first runs stopped at `arena: cannot map 42991616 bytes`, with 28.5 MB
+left after the heaps. The plan is two-sided:
+
+1. **A `.cia` in a bigger memory mode** ([below](#the-cia-build)): 80 MB
+   by default, about 60 MB to commit, enough for the arena now and room for
+   the renderer later.
+2. **Shrinking, so the `.3dsx` may fit in 64 MB one day**: so far the newlib
+   heap (12 MB to 8 MB) and the disc hashes' two static buffers (1 MB each
+   to 256 KB). The heap partitions' host room comes next, once measured. Next candidates, from
+   `nm --size-sort` on the ELF: the SPU2's 2.7 MB state, the port's report
+   buffers (about 700 KB), UI layout tables (about 450 KB) and the debug
+   font (370 KB).
 
 How the 3DS build divides memory (`port/3ds/heap_3ds.c`):
 
 | Share | Size | Used for |
 |-------|------|----------|
 | Program image | fixed at link time | code, data, `.bss` |
-| newlib heap | 12 MB (`ICO_3DS_NEWLIB_HEAP_BYTES`) | the port's `malloc`: the disc reader, the archive index, decoders |
+| newlib heap | 8 MB (`ICO_3DS_NEWLIB_HEAP_BYTES`) | the main thread's 1 MB stack and the port's `malloc`: the disc reader, the archive index, decoders |
 | linear heap | 4 MB (`ICO_3DS_LINEAR_HEAP_BYTES`) | GPU and DSP buffers (small while nothing is drawn) |
 | reservations | the rest | the EE arena and the game threads' stacks, committed page by page (`port/3ds/vm_reserve_3ds.c`) |
 
-If the figures do not fit, the options are:
+## The .cia build
 
-1. A smaller arena: measure the game heap's high-water mark (the log's
-   `heap: ... high water` lines) and cut the headroom.
-2. A bigger memory mode: an Old 3DS application installed as a CIA can ask
-   for 72, 80 or 96 MB, at the cost of some system features (the HOME Menu
-   cannot run beside it). This needs a CIA build and testing.
-3. Smaller static buffers in the port layer (the largest `.bss` objects are
-   listed by `nm --size-sort` on the ELF).
+An application installed as a `.cia` chooses its memory mode
+(`port/3ds/ico.rsf.in`, from the CMake cache variable
+`ICO_3DS_CIA_SYSTEM_MODE`; a New 3DS uses the same mode). An Old 3DS has
+128 MB in all, and what the game gains the system loses, including the HOME
+Menu, which stays loaded beside the game:
+
+| Mode | To commit at start (about) | Notes |
+|------|----------------------------|-------|
+| `64MB` | 44 MB | the `.3dsx`'s mode |
+| `72MB` | 52 MB | |
+| `80MB` | 60 MB | the default |
+| `96MB` | 76 MB | crashed the HOME Menu on an Old 3DS (December 2026) |
+
+To try another mode, configure with it, for example
+`cmake --preset 3ds -DICO_3DS_CIA_SYSTEM_MODE=72MB`.
+
+It needs one tool devkitPro does not ship: **makerom**, from
+[Project_CTR](https://github.com/3DSGuy/Project_CTR/releases). Download the
+build for your system and put the program in `$DEVKITPRO/tools/bin` (on
+Windows, `C:\devkitPro\tools\bin`). Then configure again, so CMake finds it,
+and build:
+
+```sh
+cmake --preset 3ds
+cmake --build --preset 3ds-cia
+```
+
+The result is `build-host/3ds/ico.cia`. Install it with FBI (or another
+title manager) and start ICO from the HOME Menu.
+
+The HOME Menu shows the project's logo: as the icon
+(`port/3ds/icon.png`, 48 x 48, for the `.3dsx` too) and as the banner, with
+a short two-note chime (`port/3ds/banner.bnr`, made from `banner.png`,
+256 x 128, and `banner.wav`). The banner is kept ready-made so the build
+does not need bannertool. To change it, edit the PNG or the WAV and make it
+again with [bannertool](https://github.com/diasurgical/bannertool) (the
+maintained fork; the original repository is gone):
+
+```sh
+bannertool makebanner -i port/3ds/banner.png -a port/3ds/banner.wav -o port/3ds/banner.bnr
+```
 
 ## Building
 
@@ -259,6 +315,21 @@ one is handled where the table above or the file named says.
   `disc-verified.txt`, and later starts skip the hash while those match.
   (The time the log prints for it reads 0.0 s: `clock()` does not count on
   the 3DS.)
+- **`abort` ends at once.** The game aborts on a failed check. newlib's
+  `abort` skips the exit handlers, so the log's last lines were lost and the
+  screens went blank. `posix_3ds.c` replaces it: the log is written and the
+  screens wait for START first (`main_3ds.c`).
+- **Leaving a bigger memory mode takes a while.** After a `.cia` in 80 MB
+  mode ends, both screens stay blank for about 20 seconds while the system
+  goes back to its normal mode and the HOME Menu returns.
+- **Game thread stacks.** Each game thread runs on a fiber whose stack
+  sits in a pool of 256 slots (one per possible thread id), with a guard
+  page under each. With 128 KB stacks, to keep 256 slots inside the 3DS's
+  address space, thread 14 ran into its guard page at stage 1 (a data
+  abort, "Translation - Page", just below the stack). The 3DS build keeps
+  the PC's 256 KB and caps the game at 128 threads instead (it runs about
+  13): `ICO_SCHED_MAX_THREADS` and `ICO_FIBER_POOL_SLOTS` in
+  `cmake/Ico3ds.cmake`.
 - **The heap's split.** libctru's default gives all of the memory left to
   the newlib heap and the linear heap. `heap_3ds.c` replaces it so the
   arena and the fiber stacks can commit pages on their own
@@ -279,5 +350,12 @@ one is handled where the table above or the file named says.
 - On an Old 3DS, the first run stopped on the main thread's stack (above).
   The second reached the disc (found, identified as SCES-50760, its SHA-1
   verified, the tables loaded) and stopped where expected: `arena: cannot
-  map 42991616 bytes`, with 28.5 MB left to commit (see "Memory"). Please send the log (`ico-3ds.log`), and a
+  map 42991616 bytes`, with 28.5 MB left to commit (see "Memory").
+- The `.cia` in 80 MB mode ran the game: 63 MB to commit at start, the
+  arena and fibers committed (about 36 MB), all 13 game threads started,
+  stage 1 loaded from the disc image, about 7 to 9 simulated vsyncs a
+  second with nothing drawn (the game wants 60; the log on screen slows it
+  too). It stopped when the `common` heap partition ran out (see "Memory").
+- With the partitions' room back, the next run went further and stopped on
+  a game thread's stack overflowing its 128 KB (see "Game thread stacks"). Please send the log (`ico-3ds.log`), and a
   photo of the screens or Luma3DS's crash dump when it stops.

@@ -33,17 +33,26 @@ endif()
 #   ICO_ARENA_PIN_BASE=0      port/platform/arena.h: no pinned arena (the
 #                             pinned base only serves save states)
 #   ICO_FIBER_POOL_BASE=0     port/platform/fiber.h: no pinned fiber pool
-#   ICO_FIBER_STACK_SIZE      128 KB per game thread instead of 256 KB
+#   ICO_FIBER_STACK_SIZE      256 KB per game thread, as on the PC (128 KB
+#                             overflowed thread 14 at stage 1 on an Old 3DS)
 #   ICO_FIBER_HOST_STACK_SIZE 1 MB for the host fiber instead of 32 MB
 #   ICO_FIBER_SLOT_ALIGN      pool slots rounded to a page, not 64 KB
-#                             (256 slots of address space: 35 MB, not 80)
+#   ICO_SCHED_MAX_THREADS,    128 game threads (ids 1..127) instead of 256:
+#   ICO_FIBER_POOL_SLOTS      the game runs about 13, and 128 slots of
+#                             264 KB (34 MB of address space) fit beside
+#                             the arena where 256 would not
+#   ICO_EXTRACT_HASH_CHUNK    256 KB reads for the disc hashes instead of
+#                             1 MB (two of the buffers are static)
 add_compile_definitions(
     ICO_3DS=1
     ICO_ARENA_PIN_BASE=0
     ICO_FIBER_POOL_BASE=0
-    ICO_FIBER_STACK_SIZE=131072
+    ICO_FIBER_STACK_SIZE=262144
     ICO_FIBER_HOST_STACK_SIZE=1048576
-    ICO_FIBER_SLOT_ALIGN=4096)
+    ICO_FIBER_SLOT_ALIGN=4096
+    ICO_SCHED_MAX_THREADS=128
+    ICO_FIBER_POOL_SLOTS=128
+    ICO_EXTRACT_HASH_CHUNK=262144)
 
 # Enums are 4 bytes, as on the PS2 (and every other build). devkitARM's GCC
 # targets the bare-metal Arm EABI, where an enum is as small as its values
@@ -74,9 +83,9 @@ set(ICO_3DS_PROGRAM_SOURCES
 function(ico_3ds_package target)
     find_program(ICO_SMDHTOOL smdhtool HINTS "${DEVKITPRO}/tools/bin" REQUIRED)
     find_program(ICO_3DSXTOOL 3dsxtool HINTS "${DEVKITPRO}/tools/bin" REQUIRED)
+    # the project's logo, 48 x 48 (libctru's default icon if it is missing)
     set(icon "${CMAKE_SOURCE_DIR}/port/3ds/icon.png")
     if(NOT EXISTS "${icon}")
-        # libctru's default icon until the port has its own
         set(icon "${DEVKITPRO}/libctru/default_icon.png")
     endif()
     set(smdh "${CMAKE_BINARY_DIR}/ico.smdh")
@@ -93,4 +102,41 @@ function(ico_3ds_package target)
         DEPENDS ${target} "${smdh}"
         VERBATIM)
     add_custom_target(ico_3dsx ALL DEPENDS "${out}")
+    ico_3ds_package_cia(${target} "${smdh}")
+endfunction()
+
+# The .cia's memory mode (port/3ds/ico.rsf.in lists them). 96MB crashed the
+# HOME Menu on an Old 3DS, which stays loaded beside the game and is left
+# too little memory, so the default is 80MB: about 60 MB to commit, enough
+# for the arena. Try another with -DICO_3DS_CIA_SYSTEM_MODE=72MB.
+set(ICO_3DS_CIA_SYSTEM_MODE "80MB" CACHE STRING
+    "Memory mode of the .cia build on an Old 3DS: 64MB, 72MB, 80MB or 96MB")
+set_property(CACHE ICO_3DS_CIA_SYSTEM_MODE PROPERTY STRINGS 64MB 72MB 80MB 96MB)
+
+# ico_3ds_package_cia(target smdh): the same ELF as an installable ico.cia,
+# in the memory mode above (port/3ds/ico.rsf.in says why). Needs makerom,
+# which devkitPro does not ship (docs/3DS.md, "The .cia build"); without it
+# the target is left out with one message. The HOME Menu banner is
+# port/3ds/banner.bnr, made once from banner.png and banner.wav beside it
+# (the command is in docs/3DS.md). The target `ico_cia` builds it:
+# cmake --build --preset 3ds-cia.
+function(ico_3ds_package_cia target smdh)
+    find_program(ICO_MAKEROM makerom HINTS "${DEVKITPRO}/tools/bin")
+    if(NOT ICO_MAKEROM)
+        message(STATUS "ico_cia: not built (needs makerom; docs/3DS.md)")
+        return()
+    endif()
+    set(out "${CMAKE_BINARY_DIR}/ico.cia")
+    set(rsf "${CMAKE_BINARY_DIR}/ico.rsf")
+    configure_file("${CMAKE_SOURCE_DIR}/port/3ds/ico.rsf.in" "${rsf}" @ONLY)
+    message(STATUS "ico_cia: memory mode ${ICO_3DS_CIA_SYSTEM_MODE}")
+    set(banner "${CMAKE_SOURCE_DIR}/port/3ds/banner.bnr")
+    # the .smdh is the HOME Menu icon, as for the .3dsx
+    add_custom_command(
+        OUTPUT "${out}"
+        COMMAND "${ICO_MAKEROM}" -f cia -o "${out}" -elf "$<TARGET_FILE:${target}>"
+                -rsf "${rsf}" -icon "${smdh}" -banner "${banner}" -exefslogo -target t
+        DEPENDS ${target} "${smdh}" "${banner}" "${rsf}"
+        VERBATIM)
+    add_custom_target(ico_cia DEPENDS "${out}")
 endfunction()

@@ -55,7 +55,9 @@
 #define ICO_FIBER_HOST_STACK_SIZE (32 * 1024 * 1024)
 #endif
 /* sched.h's ICO_SCHED_MAX_THREADS (sched.c checks they agree) */
+#ifndef ICO_FIBER_POOL_SLOTS
 #define ICO_FIBER_POOL_SLOTS 256
+#endif
 /* The arena's pinned base (arena.h ICO_ARENA_PIN_BASE) + 256 MB */
 #ifndef ICO_FIBER_POOL_BASE
 #define ICO_FIBER_POOL_BASE 0x3C10000000ull

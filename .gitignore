@@ -64,6 +64,8 @@ assets/
 *.aifc
 *.aiff
 *.wav
+# the 3DS port's own HOME Menu jingle (docs/3DS.md, "The .cia build")
+!port/3ds/banner.wav
 *.adp
 *.vag
 *.vab

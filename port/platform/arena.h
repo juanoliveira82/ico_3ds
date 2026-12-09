@@ -28,8 +28,10 @@
 #define ICO_ARENA_EE_SIZE (32u * 1024u * 1024u)
 /* 7 MB of it is the heap partitions' host extra (fumi/ios/ios.c
    ICO_HOST_HEAP_EXTRA: the root partition ends that far past the EE's
-   0x1FEFFF0); the rest is spare */
+   0x1FEFFF0); the rest is spare. The build can override it. */
+#ifndef ICO_ARENA_HEADROOM
 #define ICO_ARENA_HEADROOM (8u * 1024u * 1024u)
+#endif
 #define ICO_ARENA_ALIGN (1u * 1024u * 1024u)
 /* 240 GB up: inside the 39-bit address space of the smallest arm64 Android
    kernels, far from where the systems put programs, libraries and heaps;

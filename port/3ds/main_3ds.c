@@ -28,6 +28,7 @@
 #include "../platform/diag_host.h"
 #include "ico_3ds_config.h"
 #include "log_3ds.h"
+#include "main_3ds.h"
 #include "status_3ds.h"
 
 /* port/platform/main_host.c (its main is ico_host_main on this build). */
@@ -40,26 +41,24 @@ u32 __stacksize__ = ICO_3DS_MAIN_STACK_BYTES;
 static PrintConsole s_top;
 static PrintConsole s_bottom;
 
-/* Keeps the screens up until START is pressed (or the system closes the
-   program), then shuts the services down.
+/* Shows `message` under the status panel and keeps the screens up until
+   START is pressed (or the system closes the program). Returns 1 when it
+   waited, 0 when it could not.
 
-   This runs from exit(), on the thread that called it. Only the main thread
-   waits: any other thread (a worker, the diagnostics reporter) cannot stop
-   the main thread, which would go on running against what the exit has
-   already torn down, so that exit ends the program at once, with the log
-   written. While the main thread waits, the diagnostics watchdog is paused:
-   it would otherwise end the program from its own thread after its time
-   limit (no Main tick yet), shutting the system services down under this
-   loop. That is what crashed the first run that reached this screen. */
-static void wait_and_shut_down(void)
+   Only the main thread waits: another thread (a worker, the diagnostics
+   reporter) cannot stop the main thread, which would go on running against
+   what the exit is tearing down. While the main thread waits, the
+   diagnostics watchdog is paused: it would otherwise end the program from
+   its own thread after its time limit, shutting the system services down
+   under this loop (which crashed an early run). */
+static int hold_screens(const char *message)
 {
-    ico_3ds_log_close();
     if (threadGetCurrent() != NULL) {
         /* not the main thread (libctru names the main thread NULL) */
-        return;
+        return 0;
     }
     ico_diag_watchdog_pause(1);
-    ico_3ds_status_message("The run ended. Press START to close.");
+    ico_3ds_status_message(message);
     while (aptMainLoop()) {
         hidScanInput();
         if (hidKeysDown() & KEY_START) {
@@ -69,7 +68,31 @@ static void wait_and_shut_down(void)
         gfxSwapBuffers();
         gspWaitForVBlank();
     }
-    gfxExit();
+    return 1;
+}
+
+/* At exit (registered with atexit): the log is written, the screens wait for
+   START on the main thread, then the screens are closed. */
+static void wait_and_shut_down(void)
+{
+    ico_3ds_log_close();
+    if (hold_screens("The run ended. Press START to close.")) {
+        gfxExit();
+    }
+}
+
+/* port/3ds/main_3ds.h: the C library's abort() lands here (posix_3ds.c).
+   abort() skips the exit handlers, so without this the log's last lines and
+   the reason would be lost and the screens would go blank at once. The game
+   aborts on a failed check (ico2/common/src/debug_exception.c hostFail),
+   such as a heap partition running out. */
+void ico_3ds_stop_after_abort(void)
+{
+    fprintf(stderr, "3ds: the program stopped (abort); the reason is just above\n");
+    ico_3ds_log_close();
+    if (hold_screens("The program stopped. Press START to close.")) {
+        gfxExit();
+    }
 }
 
 /* Creates the data folder if it is not there yet. */

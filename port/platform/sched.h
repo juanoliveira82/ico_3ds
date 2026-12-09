@@ -50,7 +50,12 @@
 #include "fiber.h"
 #include "state_reloc.h"
 
+/* The build can lower it (the Nintendo 3DS build uses 128, ids 1..127, so
+   its fiber pool fits its address space with full-size stacks:
+   cmake/Ico3ds.cmake); fiber.h's ICO_FIBER_POOL_SLOTS must match. */
+#ifndef ICO_SCHED_MAX_THREADS
 #define ICO_SCHED_MAX_THREADS 256 /* ids 1..255 */
+#endif
 #define ICO_SCHED_MAX_SEMAS 256   /* ids 1..255 */
 #define ICO_SCHED_PRIORITIES 128
 
