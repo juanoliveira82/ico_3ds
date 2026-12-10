@@ -75,3 +75,8 @@ ico2/sugipon/src/frameDependSequence.c working-tree-encoding=EUC-JP
 ico2/sugipon/src/pool.c working-tree-encoding=EUC-JP
 ico2/sugipon/src/particleEffect.c working-tree-encoding=EUC-JP
 ico2/sugipon/src/motionFileManager.c working-tree-encoding=EUC-JP
+
+# ico_3ds: this README is the 3DS port's own. When a merge from ico-pc
+# (the main branch) changes README.md too, keep ours. Each clone that merges
+# needs the "ours" driver once: git config merge.ours.driver true
+README.md merge=ours

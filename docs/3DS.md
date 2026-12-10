@@ -22,7 +22,7 @@ without changes, so upstream fixes can be merged in.
 
 | # | Milestone | State |
 |---|-----------|-------|
-| 1 | **Headless build**: the game boots and runs its threads on the 3DS, nothing is drawn. The top screen shows the speed and the memory figures; the bottom screen shows the log. | Code written, not yet run on hardware |
+| 1 | **Headless build**: the game boots and runs its threads on the 3DS, nothing is drawn. The top screen shows the speed and the memory figures; the bottom screen shows the log. | In progress: boots and loads stage 1 on an Old 3DS (80 MB `.cia`) |
 | 2 | The European disc's data prepared on the PC (the setup tool, below) and read from the SD card, the title screen reached (in the log) | Not started |
 | 3 | First picture: the opaque world (list 0) and the UI (list 11) drawn with citro3d | Not started |
 | 4 | Transparency, shadows, particles, sound, the FMVs | Not started |
@@ -334,6 +334,25 @@ one is handled where the table above or the file named says.
   the newlib heap and the linear heap. `heap_3ds.c` replaces it so the
   arena and the fiber stacks can commit pages on their own
   (`vm_reserve_3ds.c`).
+
+## Keeping up with ico-pc
+
+The `main` branch mirrors ico-pc; `3ds` merges it in with
+`tools/3ds/sync_upstream.sh`, which:
+
+- merges `origin/main` without committing;
+- removes the paths in `tools/3ds/pruned_paths.txt` again (the Android app
+  project, the website, the CI workflows, the release notes, the PC player
+  guides), which also settles the conflicts of files ico-pc changed there;
+- keeps the 3DS README (`.gitattributes` names `README.md` with
+  `merge=ours`; the script turns that driver on, which plain `git merge`
+  needs once per clone: `git config merge.ours.driver true`);
+- commits when nothing else is left to resolve, or lists what is.
+
+Everything the CMake build reads stays, even what serves other platforms
+(`port/platform/android/`, the Vulkan and Direct3D back ends), so the shared
+build files merge without conflicts. The renderer's frame lists
+(`port/render/rd.h`) are also what the 3DS renderer will draw from.
 
 ## How the code was checked so far
 

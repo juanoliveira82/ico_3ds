@@ -1,0 +1,33 @@
+# tools/3ds/pruned_paths.txt
+#
+# What the 3ds branch leaves out of ico-pc: the parts that only serve the
+# PC, Android and Apple builds, or ico-pc's own releases and website.
+# tools/3ds/sync_upstream.sh removes these again after every merge from
+# ico-pc, so files ico-pc adds or changes under them never come back.
+#
+# One git pathspec per line (globs allowed); lines starting with # are
+# comments. Code the CMake build still reads (port/, tools/, cmake/) stays,
+# even where it serves other platforms, so the shared build files keep
+# merging cleanly.
+
+# the Android app project (Gradle)
+android
+# ico-pc's website
+site
+# ico-pc's continuous integration and release workflows
+.github/workflows
+# ico-pc's release notes
+:(glob)docs/RELEASE_NOTES_*.md
+# player guides for the PC, Android and Apple versions
+docs/ANDROID.md
+docs/CONTROLS.md
+docs/FAQ.md
+docs/MODEL_PACKS.md
+docs/OPTIONS.md
+docs/PORTABLE_MODE.md
+docs/RESHADE.md
+docs/TEXTURE_PACKS.md
+docs/TROUBLESHOOTING.md
+docs/textures
+# Android-only developer notes
+:(glob)docs/port/ANDROID_*.md
