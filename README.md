@@ -1,5 +1,10 @@
 <p align="center">
-  <img src="docs/images/ico_3ds_logo.png" alt="ICO 3DS logo">
+  <!-- GitHub picks the logo that matches the reader's theme: light letters on dark, dark letters on light. -->
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/ico_3ds_logo_dark_theme.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/ico_3ds_logo.png">
+    <img src="docs/images/ico_3ds_logo.png" alt="ICO 3DS logo">
+  </picture>
 </p>
 
 **An unofficial native port of ICO (Sony Computer Entertainment, 2001) to the Nintendo 3DS family.**
