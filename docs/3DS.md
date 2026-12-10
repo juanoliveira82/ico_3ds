@@ -126,7 +126,7 @@ How the 3DS build divides memory (`port/3ds/heap_3ds.c`):
 | Program image | fixed at link time | code, data, `.bss` |
 | newlib heap | 8 MB (`ICO_3DS_NEWLIB_HEAP_BYTES`) | the main thread's 1 MB stack and the port's `malloc`: the disc reader, the archive index, decoders |
 | linear heap | 4 MB (`ICO_3DS_LINEAR_HEAP_BYTES`) | GPU and DSP buffers (small while nothing is drawn) |
-| reservations | the rest | the EE arena and the game threads' stacks, committed page by page (`port/3ds/vm_reserve_3ds.c`) |
+| reservations | the rest | the EE arena and the game threads' stacks, committed page by page (`port/3ds/vm_reserve_3ds.c`); a stack's pages past its top 32 KB only when the thread first reaches them (`port/3ds/stack_fault_3ds.c`) |
 
 ## The .cia build
 
@@ -261,7 +261,10 @@ check:
   integers (checked bit for bit against the 128-bit version on 20 million
   random operands).
 - `port/platform/fiber.h`, `fiber.c`, `arena.h`: smaller stacks and no pinned
-  addresses, set by `cmake/Ico3ds.cmake`.
+  addresses, set by `cmake/Ico3ds.cmake`; a fiber's stack can be committed
+  only at its top (`ICO_FIBER_STACK_COMMIT_BYTES`), and
+  `ico_fiber_pool_stack_area()` tells a fault handler which stack an
+  address is in.
 - `port/platform/diag_host.c`, `state_check.c`, `host_fs.c`, `report.c`,
   `ico_thread.c`, `host_config.c`, `main_host.c`: no signal handlers, no
   program header walk, no `statfs`, no `tm_gmtoff`, no `sysconf`; the SD card
@@ -327,9 +330,29 @@ one is handled where the table above or the file named says.
   page under each. With 128 KB stacks, to keep 256 slots inside the 3DS's
   address space, thread 14 ran into its guard page at stage 1 (a data
   abort, "Translation - Page", just below the stack). The 3DS build keeps
-  the PC's 256 KB and caps the game at 128 threads instead (it runs about
-  13): `ICO_SCHED_MAX_THREADS` and `ICO_FIBER_POOL_SLOTS` in
+  the PC's 256 KB and caps the game at 128 threads instead:
+  `ICO_SCHED_MAX_THREADS` and `ICO_FIBER_POOL_SLOTS` in
   `cmake/Ico3ds.cmake`.
+- **Stacks committed on first touch.** Stage 1 starts 13 game threads, and
+  then `InitIcoMisc` starts many more; with every 256 KB stack
+  committed whole, the memory ran out after some 40 (`coroutine allocation
+  failed: Out of memory`, `fiber: mco_create: ...`, then `sched: cannot
+  create a fiber`). The PC can afford whole stacks; the Old 3DS cannot,
+  and it has no demand paging of its own. So the 3DS build commits only
+  the top 32 KB of each stack, and `port/3ds/stack_fault_3ds.c` commits
+  the rest when the thread first gets there: the touch of an uncommitted
+  page is a data abort, which the kernel hands to the handler the main
+  thread put in its thread local storage (libctru `threadOnException`).
+  The handler commits the pages, from the fault up to the committed part,
+  and resumes the instruction. A fault it does not own (outside the stacks,
+  or in a guard page: a real overflow) is handed back: the handler takes
+  itself out and resumes, the instruction faults again, and Luma3DS shows
+  its usual screen with the real registers. The status panel shows how much
+  the stacks grew this way. Two limits: the kernel does not commit pages
+  for a system call, so a buffer passed to one must be in a committed page
+  (the up-front 32 KB is there for that), and the handler must not touch
+  the VFP registers, which the kernel does not save for it (the file is
+  built with `-mgeneral-regs-only`).
 - **The heap's split.** libctru's default gives all of the memory left to
   the newlib heap and the linear heap. `heap_3ds.c` replaces it so the
   arena and the fiber stacks can commit pages on their own
@@ -376,5 +399,9 @@ build files merge without conflicts. The renderer's frame lists
   second with nothing drawn (the game wants 60; the log on screen slows it
   too). It stopped when the `common` heap partition ran out (see "Memory").
 - With the partitions' room back, the next run went further and stopped on
-  a game thread's stack overflowing its 128 KB (see "Game thread stacks"). Please send the log (`ico-3ds.log`), and a
+  a game thread's stack overflowing its 128 KB (see "Game thread stacks").
+- With 256 KB stacks, the run went past stage 1's 13 threads and stopped
+  cleanly at 22 seconds (vsync 242, tick 117), when the threads the game
+  starts next had used up the memory left to commit (see "Stacks committed
+  on first touch"). Please send the log (`ico-3ds.log`), and a
   photo of the screens or Luma3DS's crash dump when it stops.

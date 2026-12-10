@@ -13,7 +13,9 @@
  *      program's folder for host_config.c;
  *   3. the log file in it (log_3ds.c);
  *   4. the status panel and the system events (status_3ds.c);
- *   5. ico_host_main with --console, so the host keeps printing to the
+ *   5. the handler that commits the game threads' stacks as they grow
+ *      (stack_fault_3ds.c), before the first game thread starts;
+ *   6. ico_host_main with --console, so the host keeps printing to the
  *      streams log_3ds.c set up instead of opening a log of its own.
  *
  * At exit (the game ended, a fatal error, START + SELECT) the last lines stay
@@ -29,6 +31,7 @@
 #include "ico_3ds_config.h"
 #include "log_3ds.h"
 #include "main_3ds.h"
+#include "stack_fault_3ds.h"
 #include "status_3ds.h"
 
 /* port/platform/main_host.c (its main is ico_host_main on this build). */
@@ -127,6 +130,7 @@ int main(int argc, char **argv)
     fprintf(stderr, "3ds: ICO 3DS starting; data folder %s\n", ICO_3DS_DATA_DIR);
 
     ico_3ds_status_init(&s_top, &s_bottom);
+    ico_3ds_stack_fault_install();
 
     /* argv[0] from the Homebrew Launcher is the .3dsx's path; it may be
        missing when the program is started another way */

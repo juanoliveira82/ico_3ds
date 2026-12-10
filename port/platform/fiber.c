@@ -79,6 +79,15 @@ typedef struct HostFiber {
 #endif
 #define SLOT_ALIGN ((size_t)ICO_FIBER_SLOT_ALIGN)
 
+/* How much of a pool fiber's stack is committed when the fiber is made,
+   counted down from the stack's top; 0 commits all of it. A host that
+   commits the rest page by page when a fiber first touches it (the
+   Nintendo 3DS build: port/3ds/stack_fault_3ds.c) sets a smaller figure,
+   and finds a fault's stack with ico_fiber_pool_stack_area(). */
+#ifndef ICO_FIBER_STACK_COMMIT_BYTES
+#define ICO_FIBER_STACK_COMMIT_BYTES 0
+#endif
+
 typedef struct Pool {
     uintptr_t base; /* 0 before the first reservation */
     size_t bytes;   /* ICO_FIBER_POOL_SLOTS * slot_bytes */
@@ -186,16 +195,28 @@ static uintptr_t slot_addr(int slot)
     return pool.base + (size_t)slot * pool.slot_bytes;
 }
 
+/* The bytes from a slot's stack area to the end of minicoro's block. */
+static size_t slot_stack_bytes(void)
+{
+    return align_up(pool.coro_size - (pool.stack_off - pool.co_off), pool.page);
+}
+
 /* allocator_data: the slot's address. Commits the header page and the
-   stack; the guard page between them stays no-access. */
+   stack (its top ICO_FIBER_STACK_COMMIT_BYTES when that is set); the guard
+   page between them stays no-access. */
 static void *slot_alloc(size_t size, void *allocator_data)
 {
     uintptr_t s = (uintptr_t)allocator_data;
-    size_t stack_bytes = align_up(size - (pool.stack_off - pool.co_off), pool.page);
+    size_t stack_bytes = slot_stack_bytes();
+    size_t skip = 0; /* the uncommitted bytes at the stack area's bottom */
+    if (ICO_FIBER_STACK_COMMIT_BYTES > 0 && ICO_FIBER_STACK_COMMIT_BYTES < ICO_FIBER_STACK_SIZE) {
+        /* from the page holding the stack's top minus the bytes asked for */
+        skip = (ICO_FIBER_STACK_SIZE - ICO_FIBER_STACK_COMMIT_BYTES) & ~(pool.page - 1);
+    }
     if (size != pool.coro_size || ico_vm_commit((void *)s, pool.page) != 0) {
         return NULL;
     }
-    if (ico_vm_commit((void *)(s + pool.stack_off), stack_bytes) != 0) {
+    if (ico_vm_commit((void *)(s + pool.stack_off + skip), stack_bytes - skip) != 0) {
         ico_vm_decommit((void *)s, pool.page);
         return NULL;
     }
@@ -439,6 +460,24 @@ const char *ico_fiber_backend(void)
 int ico_fiber_has_guard_page(void)
 {
     return 1;
+}
+
+int ico_fiber_pool_stack_area(uintptr_t addr, uintptr_t *lo, uintptr_t *hi)
+{
+    size_t slot;
+    uintptr_t s;
+    if (pool.base == 0 || pool.slot_bytes == 0 || addr < pool.base ||
+        addr - pool.base >= pool.bytes) {
+        return -1;
+    }
+    slot = (addr - pool.base) / pool.slot_bytes;
+    if (!pool.used[slot]) {
+        return -1;
+    }
+    s = slot_addr((int)slot);
+    *lo = s + pool.stack_off;
+    *hi = *lo + slot_stack_bytes();
+    return 0;
 }
 
 int ico_fiber_current_stack(void **lo, void **hi)

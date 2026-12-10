@@ -35,12 +35,17 @@ endif()
 #   ICO_FIBER_POOL_BASE=0     port/platform/fiber.h: no pinned fiber pool
 #   ICO_FIBER_STACK_SIZE      256 KB per game thread, as on the PC (128 KB
 #                             overflowed thread 14 at stage 1 on an Old 3DS)
+#   ICO_FIBER_STACK_COMMIT_BYTES  only the top 32 KB of each stack is
+#                             committed up front; the rest is committed when
+#                             the thread first touches it
+#                             (port/3ds/stack_fault_3ds.c). Whole stacks ran
+#                             out of memory after some 40 threads.
 #   ICO_FIBER_HOST_STACK_SIZE 1 MB for the host fiber instead of 32 MB
 #   ICO_FIBER_SLOT_ALIGN      pool slots rounded to a page, not 64 KB
 #   ICO_SCHED_MAX_THREADS,    128 game threads (ids 1..127) instead of 256:
-#   ICO_FIBER_POOL_SLOTS      the game runs about 13, and 128 slots of
-#                             264 KB (34 MB of address space) fit beside
-#                             the arena where 256 would not
+#   ICO_FIBER_POOL_SLOTS      stage 1 starts 13 and InitIcoMisc many more,
+#                             and 128 slots of 264 KB (34 MB of address
+#                             space) fit beside the arena where 256 would not
 #   ICO_EXTRACT_HASH_CHUNK    256 KB reads for the disc hashes instead of
 #                             1 MB (two of the buffers are static)
 add_compile_definitions(
@@ -48,6 +53,7 @@ add_compile_definitions(
     ICO_ARENA_PIN_BASE=0
     ICO_FIBER_POOL_BASE=0
     ICO_FIBER_STACK_SIZE=262144
+    ICO_FIBER_STACK_COMMIT_BYTES=32768
     ICO_FIBER_HOST_STACK_SIZE=1048576
     ICO_FIBER_SLOT_ALIGN=4096
     ICO_SCHED_MAX_THREADS=128
@@ -75,7 +81,18 @@ set(ICO_3DS_PROGRAM_SOURCES
     port/3ds/heap_3ds.c
     port/3ds/log_3ds.c
     port/3ds/posix_3ds.c
+    port/3ds/stack_fault_3ds.c
     port/3ds/status_3ds.c)
+
+# The stack fault handler runs between two instructions of a game thread,
+# and the kernel saves only the core registers for it: it must leave the
+# VFP registers alone (port/3ds/stack_fault_3ds.c).
+include(CheckCCompilerFlag)
+check_c_compiler_flag(-mgeneral-regs-only ICO_3DS_CC_GENERAL_REGS_ONLY)
+if(ICO_3DS_CC_GENERAL_REGS_ONLY)
+    set_source_files_properties("${CMAKE_SOURCE_DIR}/port/3ds/stack_fault_3ds.c"
+        PROPERTIES COMPILE_OPTIONS "-mgeneral-regs-only")
+endif()
 
 # ico_3ds_package(target): the target's ELF packaged as ico.3dsx, with the
 # Homebrew Launcher's title, description, author and icon (an .smdh file).

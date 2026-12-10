@@ -24,6 +24,7 @@
 #include "heap_3ds.h"
 #include "ico_3ds_config.h"
 #include "log_3ds.h"
+#include "stack_fault_3ds.h"
 #include "status_3ds.h"
 #include "vm_3ds.h"
 
@@ -76,14 +77,16 @@ static void draw_panel(void)
     panel_line(6, "Memory (KB)");
     panel_line(7, " budget at start  %6u", kib(split->commit_budget_at_start));
     panel_line(8, " left to commit   %6u", kib(ico_3ds_commit_left()));
-    panel_line(9, " newlib heap      %6u used of %u", kib((u32)heap.uordblks),
-               kib(split->newlib_heap_bytes));
+    /* mallinfo's arena: what malloc took from the heap so far, its peak */
+    panel_line(9, " newlib heap      %6u used, %u peak of %u", kib((u32)heap.uordblks),
+               kib((u32)heap.arena), kib(split->newlib_heap_bytes));
     panel_line(10, " linear heap      %6u free of %u", kib(linearSpaceFree()),
                kib(split->linear_heap_bytes));
     panel_line(11, " arena + fibers   %6u now, %u peak", kib(ico_vm_3ds_committed_bytes()),
                kib(ico_vm_3ds_committed_high_water()));
     panel_line(12, " address space    %6u of %u", kib(ico_vm_3ds_reserved_bytes()),
                kib(split->vm_end - split->vm_begin));
+    panel_line(13, " stacks grown     %6u on first touch", kib(ico_3ds_stack_fault_grown_bytes()));
     panel_line(14, "Log: %s/%s", ICO_3DS_DATA_DIR, ICO_3DS_LOG_NAME);
     panel_line(15, "START + SELECT: quit");
     consoleSelect(s_bottom);

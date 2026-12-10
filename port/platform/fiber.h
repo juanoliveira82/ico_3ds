@@ -93,6 +93,11 @@ int ico_fiber_has_guard_page(void);
 /* The running fiber's stack bounds on this OS thread; -1 on the host
    context or when the backend does not expose them (Windows fibers). */
 int ico_fiber_current_stack(void **lo, void **hi);
+/* When addr falls in a pool slot in use (its header, guard page or stack),
+   gives that slot's stack area [lo, hi) and returns 0; -1 otherwise. The
+   guard page is the page under lo. For a host that commits stacks on
+   first touch (fiber.c ICO_FIBER_STACK_COMMIT_BYTES). */
+int ico_fiber_pool_stack_area(uintptr_t addr, uintptr_t *lo, uintptr_t *hi);
 
 /* --- The pool ---------------------------------------------------------------- */
 
